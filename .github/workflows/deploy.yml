@@ -24,6 +24,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # 在 repo 的 Settings → Secrets and variables → Actions → Variables 設定；沒設定就部署示範版
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_KEY: ${{ vars.VITE_SUPABASE_KEY }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

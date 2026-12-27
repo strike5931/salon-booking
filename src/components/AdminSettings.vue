@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { live } from '../lib/api'
 import { addOff, addService, data, now, removeOff, resetDemo } from '../lib/store'
 import { isClosed } from '../lib/slots'
 import { markIcon, markName, PLACES } from '../lib/marks'
@@ -8,6 +9,7 @@ import { addDays, dateLabel, hm, toDateStr, WEEK, weekday } from '../lib/time'
 import { monthOf } from '../lib/month'
 import MonthCover from './MonthCover.vue'
 import StorySheet from './StorySheet.vue'
+import Account from './Account.vue'
 
 const halfHours = Array.from({ length: 49 }, (_, i) => i * 30)
 const ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -116,7 +118,8 @@ const asking = ref(false)
       </div>
     </section>
 
-    <section>
+    <Account v-if="live" />
+    <section v-else>
       <button v-if="!asking" class="btn-line" type="button" @click="asking = true">重設示範資料</button>
       <div v-else>
         <p class="mb-3 font-medium">會清掉你在這台裝置上試過的預約和設定。</p>

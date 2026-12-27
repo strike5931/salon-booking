@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { addBlock, createBooking, data, leaveWaiting, moveBooking, now, removeBlock, setStatus } from '../lib/store'
+import { addBlock, createBooking, data, leaveWaiting, moveBack, moveBooking, now, removeBlock, restoreWaiting, setStatus } from '../lib/store'
 import { customers, visitLabel } from '../lib/customers'
 import { markIcon, markName } from '../lib/marks'
 import { freeSlots, isClosed, occupies, offOn, overlaps } from '../lib/slots'
@@ -60,15 +60,18 @@ const mv = ref({ date: '', start: null as number | null })
 const err = ref('')
 const openBooking = (b: Booking) => { cur.value = b; mode.value = 'view'; err.value = '' }
 const startMove = () => { mv.value = { date: cur.value!.date, start: null }; err.value = ''; mode.value = 'move' }
-function doMove() {
+const busy = ref(false)
+async function doMove() {
+  if (busy.value) return
+  busy.value = true
   try {
     const b = cur.value!
     const from = { date: b.date, start: b.start }
-    moveBooking(b, mv.value.date, mv.value.start!, true)
+    await moveBooking(b, mv.value.date, mv.value.start!, true)
     ui.adminDate = b.date
     cur.value = undefined
-    say(`${b.name}改到 ${dateLabel(b.date)} ${hm(b.start)}`, () => { Object.assign(b, from); ui.adminDate = from.date })
-  } catch (e) { err.value = (e as Error).message }
+    say(`${b.name}改到 ${dateLabel(b.date)} ${hm(b.start)}`, () => { void moveBack(b, from.date, from.start); ui.adminDate = from.date })
+  } catch (e) { err.value = (e as Error).message } finally { busy.value = false }
 }
 function change(s: BookingStatus, text: string) {
   const b = cur.value!
@@ -79,9 +82,9 @@ function change(s: BookingStatus, text: string) {
 }
 
 // 復原
-const toast = ref<{ text: string; undo: () => void }>()
+const toast = ref<{ text: string; undo: () => unknown }>()
 let timer = 0
-function say(text: string, undo: () => void) {
+function say(text: string, undo: () => unknown) {
   clearTimeout(timer)
   toast.value = { text, undo }
   timer = window.setTimeout(() => (toast.value = undefined), 8000)
@@ -98,23 +101,25 @@ function arrange(w: Waiting) {
   Object.assign(nb.value, { name: w.name, phone: w.phone, serviceId: data.services.some(s => s.active && s.id === w.serviceId) ? w.serviceId : nb.value.serviceId })
   fromWaiting.value = w.id
 }
-function dropWaiting(w: Waiting) { leaveWaiting(w.id); say(`移除了${w.name}的候補`, () => data.waiting.push(w)) }
+function dropWaiting(w: Waiting) { leaveWaiting(w.id); say(`移除了${w.name}的候補`, () => restoreWaiting(w)) }
 function openAdd(start: number | null = null) {
   fromWaiting.value = ''
   nb.value = { serviceId: data.services.find(s => s.active)?.id ?? '', date: ui.adminDate, start, name: '', phone: '', ig: '', note: '' }
   err.value = ''; adding.value = true
 }
-function add() {
+async function add() {
+  if (busy.value) return
   if (!nb.value.name.trim()) { err.value = '請填客人姓名。'; return }
   if (nb.value.start === null || !nbService.value) { err.value = '請選一個時間。'; return }
+  busy.value = true
   try {
-    const b = createBooking({ ...nb.value, service: nbService.value, start: nb.value.start, source: 'manual' })
+    const b = await createBooking({ ...nb.value, service: nbService.value, start: nb.value.start, source: 'manual' })
     const w = data.waiting.find(x => x.id === fromWaiting.value)
-    if (w) leaveWaiting(w.id)
+    if (w) await leaveWaiting(w.id)
     ui.adminDate = b.date
     adding.value = false
-    say(`新增了${b.name} ${dateLabel(b.date)}${hm(b.start)}`, () => { setStatus(b, 'cancelled'); if (w) data.waiting.push(w) })
-  } catch (e) { err.value = (e as Error).message }
+    say(`新增了${b.name} ${dateLabel(b.date)}${hm(b.start)}`, () => { setStatus(b, 'cancelled'); if (w) void restoreWaiting(w) })
+  } catch (e) { err.value = (e as Error).message } finally { busy.value = false }
 }
 
 // 保留時段
@@ -130,7 +135,7 @@ function saveBlock() {
   addBlock(ui.adminDate, start, end, reason)
   blocking.value = false
 }
-function dropBlock(b: Block) { removeBlock(b.id); say(`開放了 ${hm(b.start)}–${hm(b.end)}`, () => data.blocks.push(b)) }
+function dropBlock(b: Block) { void removeBlock(b); say(`開放了 ${hm(b.start)}–${hm(b.end)}`, () => addBlock(b.date, b.start, b.end, b.reason)) }
 const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cancelled: '已取消' }
 </script>
 
@@ -259,7 +264,7 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
         <div v-else class="actions"><button class="btn-line" type="button" @click="change('booked', '改回已預約')">改回已預約</button></div>
       </template>
       <div v-else-if="mode === 'cancel'" class="mt-5">
-        <p class="mb-3 font-medium">確定取消{{ cur.name }}的預約？雛形不會通知客人，要自己說一聲。</p>
+        <p class="mb-3 font-medium">確定取消{{ cur.name }}的預約？系統還不會通知客人，要自己說一聲。</p>
         <div class="actions !mt-0">
           <button class="btn-warn" type="button" @click="change('cancelled', '已取消')">確定取消</button>
           <button class="btn-line" type="button" @click="mode = 'view'">先不要</button>
@@ -269,7 +274,7 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
         <SlotPicker v-model:date="mv.date" v-model:start="mv.start" :minutes="cur.minutes" :ignore-id="cur.id" staff />
         <p v-if="err" class="error mt-3" role="alert">{{ err }}</p>
         <div class="actions">
-          <button class="btn-main" type="button" :disabled="mv.start === null" @click="doMove">{{ mv.start === null ? '先選新的時間' : `改到 ${dateLabel(mv.date)}${hm(mv.start)}` }}</button>
+          <button class="btn-main" type="button" :disabled="mv.start === null || busy" @click="doMove">{{ mv.start === null ? '先選新的時間' : `改到 ${dateLabel(mv.date)}${hm(mv.start)}` }}</button>
           <button class="btn-line" type="button" @click="mode = 'view'">不改了</button>
         </div>
       </div>
@@ -288,7 +293,7 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
         </div>
         <SlotPicker v-if="nbService" v-model:date="nb.date" v-model:start="nb.start" :minutes="nbService.minutes" staff />
         <p v-if="err" class="error" role="alert">{{ err }}</p>
-        <button class="btn-main" type="submit" :disabled="nb.start === null">{{ nb.start === null ? '先選時間' : `加入 ${dateLabel(nb.date)}${hm(nb.start)}` }}</button>
+        <button class="btn-main" type="submit" :disabled="nb.start === null || busy">{{ nb.start === null ? '先選時間' : `加入 ${dateLabel(nb.date)}${hm(nb.start)}` }}</button>
       </form>
     </Sheet>
 

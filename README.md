@@ -1,6 +1,6 @@
-# 剪髮預約系統（雛形）
+# 剪髮預約系統
 
-給個人髮型師用的預約系統，取代用 Instagram 私訊約時間。目前是可以操作的雛形，資料是示範用的，只存在打開頁面的那台裝置上。
+給個人髮型師用的預約系統，取代用 Instagram 私訊約時間。沒接資料庫時是示範版，資料是編的，只存在打開頁面的那台裝置上。接上 Supabase 就是正式版，步驟在 [docs/setup.md](docs/setup.md)。
 
 ## 有什麼
 
@@ -11,7 +11,6 @@
 
 ## 還沒有
 
-- 資料庫和登入：後台目前誰都能打開，客人和髮型師也看不到彼此裝置上的資料，不能拿來收真的預約。
 - 通知和提醒：預計走 LINE 官方帳號。Instagram 的訊息 API 只能在客人私訊後 24 小時內回覆，不適合發提醒。
 
 ## 開發
@@ -25,8 +24,11 @@ npm run build   # 產出單一檔案 dist/index.html
 
 技術：Vue 3、TypeScript、Tailwind CSS 4、Vite、Vitest。
 
-- `src/lib/slots.ts`：空檔計算，純函式，之後後端也能共用。
-- `src/lib/store.ts`：資料層。接 Supabase 時換掉這個檔案。重複預約要由資料庫的限制再擋一次，前端檢查擋不住兩個人同時送出。
+- `src/lib/slots.ts`：空檔計算，純函式，規則和資料庫的 `private.open_for_web` 一樣，要一起改，測試會比對兩邊的結果。
+- `src/lib/store.ts`：資料層，示範版讀寫瀏覽器，正式版讀寫資料庫。
+- `src/lib/api.ts`：連 Supabase。
+- `supabase/migrations/`：表格、權限和所有規則。表格全部鎖住，網頁只能呼叫函式；重複預約由資料庫的限制擋下來。
+- `tests/db.test.ts`、`tests/live.test.ts`：在測試裡開一個真的 Postgres（PGlite），跑建表檔和整個預約流程。
 - `src/lib/customers.ts`：從預約紀錄整理出每位客人。
 - `src/lib/seed.ts`：示範資料，人名、電話和價格都是編的。
 

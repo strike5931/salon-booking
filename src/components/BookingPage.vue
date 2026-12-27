@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { BLOCKED, createBooking, data, findBooking, joinWaiting, moveBooking, now, setStatus } from '../lib/store'
+import { cancelMine, createBooking, data, findBooking, joinWaiting, mine, moveBooking, now, TAKEN } from '../lib/store'
 import { canPlace, customerCanChange } from '../lib/slots'
 import { clearDraft, draft, ui } from '../lib/ui'
 import { dateLabel, hm } from '../lib/time'
@@ -12,7 +12,14 @@ import Icon from './Icon.vue'
 
 const services = computed(() => data.services.filter(s => s.active))
 const service = computed(() => services.value.find(s => s.id === draft.serviceId))
-const done = computed(() => data.bookings.find(b => b.id === ui.doneId))
+const done = computed(() => (mine.value?.id === ui.doneId ? mine.value : data.bookings.find(b => b.id === ui.doneId && b.code)))
+/** 等資料庫回應時鎖住按鈕，避免連按兩次送出兩筆 */
+const busy = ref(false)
+async function once(fn: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  try { await fn() } finally { busy.value = false }
+}
 const errors = ref<{ name?: string; phone?: string; form?: string }>({})
 const price = (n: number) => `NT$${n.toLocaleString('en-US')}`
 
@@ -59,25 +66,26 @@ async function contactOk(prefix: string) {
 const waitDate = ref('')
 const waited = ref(false)
 function openWait(d: string) { waitDate.value = d; waited.value = false; errors.value = {} }
-async function wait() {
+const wait = () => once(async () => {
   if (!(await contactOk('w')) || !service.value) return
-  try { joinWaiting({ date: waitDate.value, service: service.value, name: draft.name, phone: draft.phone }); waited.value = true }
+  try { await joinWaiting({ date: waitDate.value, service: service.value, name: draft.name, phone: draft.phone }); waited.value = true }
   catch (e) { errors.value.form = (e as Error).message }
-}
+})
 
-async function submit() {
+const submit = () => once(async () => {
   if (!(await contactOk('c'))) return
   if (!service.value || draft.start === null) return
   try {
-    const b = createBooking({ ...draft, service: service.value, start: draft.start, source: 'web' })
+    const b = await createBooking({ ...draft, service: service.value, start: draft.start, source: 'web' })
     ui.doneId = b.id
     clearDraft()
     scrollTo({ top: 0 })
   } catch (e) {
     errors.value.form = (e as Error).message
-    if (errors.value.form !== BLOCKED) draft.start = null
+    // 時段被訂走才回去重選；其他問題留在原地，填好的東西不要清掉
+    if (errors.value.form === TAKEN) draft.start = null
   }
-}
+})
 
 // 查詢、改期、取消
 const lookup = ref(false)
@@ -92,20 +100,21 @@ function open(b?: Booking) {
   Object.assign(q.value, { phone: '', code: '' })
   found.value = b; missed.value = false; mode.value = 'view'; msg.value = ''; lookup.value = true
 }
-function find() { found.value = findBooking(q.value.phone, q.value.code); missed.value = !found.value }
+const find = () => once(async () => {
+  msg.value = ''; missed.value = false
+  try { found.value = await findBooking(q.value.phone, q.value.code); missed.value = !found.value } catch (e) { msg.value = (e as Error).message }
+})
 function startMove() { mv.value = { date: found.value!.date, start: null }; msg.value = ''; mode.value = 'move' }
-function doMove() {
+const doMove = () => once(async () => {
   try {
-    moveBooking(found.value!, mv.value.date, mv.value.start!, false)
+    await moveBooking(found.value!, mv.value.date, mv.value.start!, false)
     mode.value = 'view'; msg.value = '改好了，新的時間在上面。'
   } catch (e) { msg.value = (e as Error).message }
-}
-function doCancel() {
-  // 畫面可能開著很久，按下去時再確認一次還在可取消的時間內
-  if (customerCanChange(data, found.value!, new Date())) { setStatus(found.value!, 'cancelled'); msg.value = '已取消這筆預約。' }
-  else msg.value = '已經太接近預約時間，請直接聯絡髮型師。'
+})
+const doCancel = () => once(async () => {
+  try { await cancelMine(found.value!); msg.value = '已取消這筆預約。' } catch (e) { msg.value = (e as Error).message }
   mode.value = 'view'
-}
+})
 const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cancelled: '已取消' }
 </script>
 
@@ -189,9 +198,10 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
                 <input id="c-note" v-model="draft.note" class="field" maxlength="200" autocomplete="off" />
               </div>
               <div class="sm:col-span-2">
+                <p class="mb-1 text-sm text-muted">姓名和手機只會用來聯絡這次的預約。</p>
                 <p v-if="data.settings.changeHours" class="mb-3 text-sm text-muted">預約前 {{ data.settings.changeHours }} 小時都可以自己改期或取消。</p>
                 <p v-if="errors.form" class="error mb-3" role="alert">{{ errors.form }}</p>
-                <button class="btn-main min-h-14 w-full text-lg" type="submit">預約 {{ when }}</button>
+                <button class="btn-main min-h-14 w-full text-lg" type="submit" :disabled="busy">{{ busy ? '預約中…' : `預約 ${when}` }}</button>
               </div>
             </div>
           </section>
@@ -227,16 +237,17 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
           <p class="error mt-1">{{ errors.phone }}</p>
         </div>
         <p v-if="errors.form" class="error" role="alert">{{ errors.form }}</p>
-        <button class="btn-main" type="submit">加入候補</button>
+        <button class="btn-main" type="submit" :disabled="busy">加入候補</button>
       </form>
     </Sheet>
 
     <Sheet v-if="lookup" title="我的預約" @close="lookup = false">
       <form v-if="!found" class="grid gap-4" @submit.prevent="find">
         <div><label class="label" for="q-phone">手機</label><input id="q-phone" v-model="q.phone" class="field" type="tel" /></div>
-        <div><label class="label" for="q-code">預約代碼</label><input id="q-code" v-model="q.code" class="field" inputmode="numeric" maxlength="4" autocomplete="off" /></div>
+        <div><label class="label" for="q-code">預約代碼</label><input id="q-code" v-model="q.code" class="field" inputmode="numeric" maxlength="6" autocomplete="off" /></div>
+        <p v-if="msg" class="error" role="alert">{{ msg }}</p>
         <p v-if="missed" class="error" role="alert">找不到這筆預約，請確認手機和代碼。</p>
-        <button class="btn-main" type="submit">查詢</button>
+        <button class="btn-main" type="submit" :disabled="busy">查詢</button>
       </form>
       <div v-else>
         <p class="text-2xl font-bold tabular-nums">{{ dateLabel(found.date) }}{{ hm(found.start) }}</p>
@@ -255,14 +266,14 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
         <div v-else-if="mode === 'cancel'" class="mt-6">
           <p class="mb-3 font-medium">確定要取消嗎？時段會馬上開放給別人。</p>
           <div class="actions !mt-0">
-            <button class="btn-warn" type="button" @click="doCancel">確定取消</button>
+            <button class="btn-warn" type="button" @click="doCancel" :disabled="busy">確定取消</button>
             <button class="btn-line" type="button" @click="mode = 'view'">先不要</button>
           </div>
         </div>
         <div v-else class="mt-6">
           <SlotPicker v-model:date="mv.date" v-model:start="mv.start" :minutes="found.minutes" :ignore-id="found.id" />
           <div class="actions">
-            <button class="btn-main" type="button" :disabled="mv.start === null" @click="doMove">{{ mv.start === null ? '先選新的時間' : `改到 ${dateLabel(mv.date)}${hm(mv.start)}` }}</button>
+            <button class="btn-main" type="button" :disabled="mv.start === null || busy" @click="doMove">{{ mv.start === null ? '先選新的時間' : `改到 ${dateLabel(mv.date)}${hm(mv.start)}` }}</button>
             <button class="btn-line" type="button" @click="mode = 'view'">不改了</button>
           </div>
         </div>
