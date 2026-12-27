@@ -17,7 +17,7 @@
   --accent: light-dark(#e6a4d5, #ecd48c);
   --on-accent: light-dark(#281523, #14141a);
   --accent-ink: light-dark(#72275f, #ecd48c);
-  --accent-soft: light-dark(#f4e7f0, #3c3937);
+  --accent-soft: light-dark(#f4e7f0, #29314a);
 }
 :root[data-theme="light"] { color-scheme: light }
 :root[data-theme="dark"] { color-scheme: dark }
@@ -66,7 +66,7 @@
   .error { @apply text-sm font-medium text-danger }
   .seg { @apply inline-flex rounded-full bg-soft p-1 }
   .seg > * { @apply inline-flex min-h-10 items-center justify-center rounded-full px-4 text-[15px] font-medium text-muted transition-colors }
-  .seg > .on { @apply bg-card text-ink shadow-sm }
+  .seg > .on { background: light-dark(var(--card), var(--line)); @apply text-ink shadow-sm }
 
   .switch { @apply relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full border border-muted bg-soft transition-colors }
   .switch::before { content: ""; @apply absolute top-1/2 left-1 size-4.5 -translate-y-1/2 rounded-full bg-muted transition-transform }

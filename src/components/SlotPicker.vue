@@ -32,24 +32,24 @@ const groups = computed(() => [
 watch(open, () => { if (!slots.value.length) date.value = soonest.value[0]?.d ?? '' }, { immediate: true })
 watch(slots, list => { if (start.value !== null && !list.includes(start.value)) start.value = null }, { immediate: true })
 
-const month = ref((date.value || today.value).slice(0, 7))
-watch(date, d => { if (d) month.value = d.slice(0, 7) })
-const shift = (n: number) => {
-  const d = parseDate(`${month.value}-01`)
-  d.setMonth(d.getMonth() + n)
-  month.value = toDateStr(d).slice(0, 7)
-}
+// 月曆一次看四週，從這週開始。照月份分頁的話，月底會只剩幾天可以選
+const SPAN = 28
+const firstDay = computed(() => addDays(today.value, -weekday(today.value)))
+const days = (from: string, to: string) => Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 86400_000)
+const page = ref(0)
+const pages = computed(() => Math.floor(days(firstDay.value, last.value) / SPAN) + 1)
+watch(date, d => { if (d) page.value = Math.floor(days(firstDay.value, d) / SPAN) }, { immediate: true })
 const cells = computed(() => {
-  const first = `${month.value}-01`
-  const [y, m] = month.value.split('-').map(Number)
+  const from = addDays(firstDay.value, page.value * SPAN)
+  const short = (d: string) => { const x = parseDate(d); return `${x.getMonth() + 1}/${x.getDate()}` }
   return {
-    title: `${y} 年 ${m} 月`,
-    pad: weekday(first),
-    days: Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => {
-      const d = addDays(first, i)
+    title: `${short(from)} 到 ${short(addDays(from, SPAN - 1))}`,
+    days: Array.from({ length: SPAN }, (_, i) => {
+      const d = addDays(from, i)
       const free = open.value.get(d)?.length ?? 0
       const why = d < today.value || d > last.value ? '不開放' : isClosed(data, d) ? '公休' : free ? `可約 ${free} 個時段` : '已滿'
-      return { d, n: i + 1, free, full: why === '已滿', label: `${dateLabel(d)}${why}${props.waitable && why === '已滿' ? '，可以候補' : ''}` }
+      const n = parseDate(d).getDate()
+      return { d, n, month: n === 1 || !i ? `${parseDate(d).getMonth() + 1}月` : '', free, full: why === '已滿', label: `${dateLabel(d)}${why}${props.waitable && why === '已滿' ? '，可以候補' : ''}` }
     }),
   }
 })
@@ -70,22 +70,21 @@ const cells = computed(() => {
     <p v-else class="mb-5 rounded-xl bg-soft p-4">目前開放的日期都約滿了。</p>
 
     <div class="flex items-center justify-between">
-      <button class="icon-btn -ml-3" type="button" aria-label="上個月" :disabled="month <= today.slice(0, 7)" @click="shift(-1)"><Icon name="left" /></button>
+      <button class="icon-btn -ml-3" type="button" aria-label="前四週" :disabled="page <= 0" @click="page--"><Icon name="left" /></button>
       <h3 class="tabular-nums" aria-live="polite">{{ cells.title }}</h3>
-      <button class="icon-btn -mr-3" type="button" aria-label="下個月" :disabled="month >= last.slice(0, 7)" @click="shift(1)"><Icon name="right" /></button>
+      <button class="icon-btn -mr-3" type="button" aria-label="後四週" :disabled="page >= pages - 1" @click="page++"><Icon name="right" /></button>
     </div>
     <div class="mt-1 grid grid-cols-7 justify-items-center text-center" role="group" aria-label="選日期">
       <span v-for="w in WEEK" :key="w" class="py-1 text-[13px] text-muted" aria-hidden="true">{{ w }}</span>
-      <span v-for="n in cells.pad" :key="`p${n}`" />
       <button
         v-for="c in cells.days" :key="c.d" type="button" :disabled="!c.free && !(waitable && c.full)" :aria-pressed="c.d === date" :aria-label="c.label"
-        class="my-0.5 flex size-11 items-center justify-center rounded-full tabular-nums transition-colors"
+        class="my-0.5 flex size-11 flex-col items-center justify-center rounded-full leading-none tabular-nums transition-colors"
         :class="[
-          c.d === date ? 'bg-accent font-bold text-on-accent' : c.free ? 'font-medium hover:bg-accent-soft' : waitable && c.full ? 'border border-dashed border-muted text-muted hover:bg-soft' : 'text-muted line-through opacity-60',
+          c.d === date ? 'bg-accent font-bold text-on-accent' : c.free ? 'font-medium hover:bg-accent-soft' : waitable && c.full ? 'border border-dashed border-muted text-muted hover:bg-soft' : 'text-muted opacity-50',
           c.d === today && c.d !== date ? 'ring-1 ring-muted ring-inset' : '',
         ]"
         @click="c.free ? (date = c.d) : emit('wait', c.d)"
-      >{{ c.n }}</button>
+      ><span v-if="c.month" class="mb-0.5 text-[11px] font-medium">{{ c.month }}</span>{{ c.n }}</button>
     </div>
 
     <p v-if="waitable && cells.days.some(c => c.full)" class="mt-2 text-sm text-muted">虛線圈起來的日期約滿了，點一下可以候補。</p>

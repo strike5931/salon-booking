@@ -210,7 +210,7 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
         <!-- 空白處點一下就能加預約；鍵盤和報讀器用上面的「新增預約」 -->
         <button
           v-for="t in gaps" :key="`g${t}`" type="button" tabindex="-1" aria-hidden="true"
-          class="absolute inset-x-1 flex items-center justify-center rounded-xl text-transparent transition-colors hover:bg-soft hover:text-muted"
+          class="absolute inset-x-1 flex items-center justify-center rounded-xl text-line transition-colors hover:bg-soft hover:text-muted"
           :style="pos(t, t + 30)" @click="openAdd(t)"
         ><Icon name="plus" /></button>
         <div v-for="b in blocks" :key="b.id" class="absolute inset-x-1 flex items-center justify-between gap-2 rounded-xl border border-dashed border-muted bg-bg px-4 text-muted" :style="pos(b.start, b.end)">

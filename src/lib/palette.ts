@@ -12,6 +12,6 @@ export const palette = {
   night: {
     bg: '#14141a', card: '#1b1b27', soft: '#252937', line: '#3a435f',
     ink: '#f4f4f6', muted: '#a3aabd', mark: '#909cc0', danger: '#ff9088',
-    accent: '#ecd48c', 'on-accent': '#14141a', 'accent-ink': '#ecd48c', 'accent-soft': '#3c3937',
+    accent: '#ecd48c', 'on-accent': '#14141a', 'accent-ink': '#ecd48c', 'accent-soft': '#29314a',
   },
 } as const
