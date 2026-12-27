@@ -26,3 +26,7 @@ npm run build   # 產出單一檔案 dist/index.html
 - `src/lib/slots.ts`：空檔計算，純函式，之後後端也能共用。
 - `src/lib/store.ts`：資料層。接 Supabase 時換掉這個檔案。重複預約要由資料庫的限制再擋一次，前端檢查擋不住兩個人同時送出。
 - `src/lib/seed.ts`：示範資料，人名、電話和價格都是編的。
+
+## 部署
+
+推到 `main` 會自動測試和打包。repo 是公開的，而且 Settings → Pages 的 Source 選了 GitHub Actions，才會部署到 https://strike5931.github.io/salon-booking/。
