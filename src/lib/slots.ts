@@ -14,8 +14,10 @@ export const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: num
 /** 已取消的預約會把時段放出來，其他狀態都算佔用 */
 export const occupies = (b: Booking) => b.status !== 'cancelled'
 
+export const offOn = (data: SalonData, date: string) => data.settings.off.find(o => o.from <= date && date <= o.to)
+
 export const isClosed = (data: SalonData, date: string) =>
-  !data.settings.hours[weekday(date)].open || data.settings.daysOff.includes(date)
+  !data.settings.hours[weekday(date)].open || !!offOn(data, date)
 
 /** 這個時段能不能放進去。送出、改期都要再檢查一次，不能只信畫面上的空檔。 */
 export function canPlace(data: SalonData, date: string, start: number, minutes: number, opt: SlotOptions): boolean {

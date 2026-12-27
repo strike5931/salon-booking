@@ -1,3 +1,5 @@
+import type { Cover } from './cover'
+
 /** 時間一律用「當天 0 點起算的分鐘數」，日期用 YYYY-MM-DD（店家當地時間）。 */
 export interface Service { id: string; name: string; minutes: number; price: number; active: boolean }
 
@@ -41,10 +43,14 @@ export interface Block { id: string; date: string; start: number; end: number; r
 
 export interface DayHours { open: boolean; start: number; end: number }
 
+/** 一段休假，頭尾兩天都算。mark 見 marks.ts */
+export interface TimeOff { id: string; from: string; to: string; mark: string }
+
 export interface Settings {
   /** 索引 0 是週日 */
   hours: DayHours[]
-  daysOff: string[]
+  off: TimeOff[]
+  cover: Cover
   step: number
   leadHours: number
   horizonDays: number

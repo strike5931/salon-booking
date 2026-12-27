@@ -6,6 +6,7 @@ import { clearDraft, draft, ui } from '../lib/ui'
 import { dateLabel, hm } from '../lib/time'
 import type { Booking, Service } from '../lib/types'
 import SlotPicker from './SlotPicker.vue'
+import MonthCover from './MonthCover.vue'
 import Sheet from './Sheet.vue'
 import Icon from './Icon.vue'
 
@@ -30,12 +31,18 @@ function pickTime(t: number | null) {
   draft.start = t
   if (t !== null) editing.value = 0
 }
-watch(step, async n => {
+function pickDate(d: string) {
+  if (draft.date !== d) draft.start = null
+  draft.date = d
+  goTo(1)
+}
+async function goTo(n: number) {
   await nextTick()
   const h = document.getElementById(`step-${n}`)
   h?.focus({ preventScroll: true })
   h?.scrollIntoView?.({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-})
+}
+watch(step, goTo)
 
 /** 檢查姓名手機，沒填好就停在第一個要改的欄位 */
 async function contactOk(prefix: string) {
@@ -130,9 +137,10 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
 
       <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <form class="grid gap-3" novalidate @submit.prevent="submit">
+          <MonthCover v-if="step === 1" :picked="draft.date" @pick="pickDate" />
           <section class="panel">
             <div class="flex items-center justify-between gap-3">
-              <h2 id="step-1" tabindex="-1" class="scroll-mt-20 text-lg">{{ step === 1 ? '想做什麼' : service?.name }}</h2>
+              <h2 id="step-1" tabindex="-1" class="scroll-mt-20 text-lg">{{ step === 1 ? `${draft.date ? dateLabel(draft.date) : ''}想做什麼` : service?.name }}</h2>
               <button v-if="step !== 1" class="btn-text -mr-3" type="button" aria-label="更改服務" @click="editing = 1">更改</button>
             </div>
             <p v-if="step !== 1 && service" class="text-muted">約 {{ service.minutes }} 分鐘，{{ price(service.price) }}</p>

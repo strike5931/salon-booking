@@ -1,6 +1,13 @@
-import type { Booking, SalonData } from './types'
+import type { Booking, SalonData, TimeOff } from './types'
+import { defaultCover } from './cover'
 import { addDays, parseDate, toDateStr } from './time'
 import { canPlace, isClosed } from './slots'
+
+/** 示範的休假：一天休息，一趟出國 */
+export const sampleOff = (today: string): TimeOff[] => [
+  { id: 'off-rest', from: addDays(today, 13), to: addDays(today, 13), mark: '' },
+  { id: 'off-trip', from: addDays(today, 23), to: addDays(today, 27), mark: 'JP' },
+]
 
 /** 示範資料：日期跟著今天走，人名、電話、價格都是編的。 */
 export function seed(now: Date): SalonData {
@@ -19,7 +26,8 @@ export function seed(now: Date): SalonData {
     profiles: {},
     settings: {
       hours: [day(true, 11 * 60, 18 * 60), day(false), day(true), day(true), day(true), day(true), day(true)],
-      daysOff: [],
+      off: sampleOff(today),
+      cover: defaultCover(),
       step: 30,
       leadHours: 3,
       horizonDays: 42,

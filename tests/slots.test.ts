@@ -6,7 +6,7 @@ import type { Booking, SalonData } from '../src/lib/types'
 // 2027-01-05 是週二，營業 11:00–20:00
 const now = new Date(2027, 0, 4, 9, 0)
 const TUE = '2027-01-05'
-const make = (): SalonData => ({ ...seed(now), bookings: [], blocks: [] })
+const make = (): SalonData => { const d = seed(now); return { ...d, bookings: [], blocks: [], settings: { ...d.settings, off: [] } } }
 const booking = (p: Partial<Booking> = {}): Booking => ({
   id: 'a', code: '1234', serviceId: 'cut', serviceName: '剪髮', minutes: 60, price: 800, date: TUE, start: 720,
   name: '測試', phone: '0912555000', ig: '', note: '', status: 'booked', source: 'web', createdAt: '', ...p,
@@ -46,8 +46,9 @@ describe('空檔計算', () => {
     expect(freeSlots(d, '2027-01-11', 60, { now })).toEqual([])
     d.blocks.push({ id: 'x', date: TUE, start: 780, end: 840, reason: '午餐' })
     expect(freeSlots(d, TUE, 60, { now })).not.toContain(810)
-    d.settings.daysOff.push(TUE)
-    expect(freeSlots(d, TUE, 60, { now })).toEqual([])
+    d.settings.off.push({ id: 'o', from: TUE, to: '2027-01-07', mark: 'JP' })
+    for (const day of [TUE, '2027-01-06', '2027-01-07']) expect(freeSlots(d, day, 60, { now })).toEqual([])
+    expect(freeSlots(d, '2027-01-08', 60, { now }).length).toBeGreaterThan(0)
   })
   it('客人要提前預約，髮型師手動排不用', () => {
     const t = new Date(2027, 0, 5, 12, 10)

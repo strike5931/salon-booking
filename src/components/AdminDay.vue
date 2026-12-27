@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import { addBlock, createBooking, data, leaveWaiting, moveBooking, now, removeBlock, setStatus } from '../lib/store'
 import { customers, visitLabel } from '../lib/customers'
-import { freeSlots, isClosed, occupies, overlaps } from '../lib/slots'
+import { markIcon, markName } from '../lib/marks'
+import { freeSlots, isClosed, occupies, offOn, overlaps } from '../lib/slots'
 import { addDays, dateLabel, hm, parseDate, stamp, toDateStr, WEEK, weekday } from '../lib/time'
 import type { Block, Booking, BookingStatus, Waiting } from '../lib/types'
 import { ui } from '../lib/ui'
@@ -20,12 +21,13 @@ const week = computed(() => {
   const first = addDays(ui.adminDate, -weekday(ui.adminDate))
   return Array.from({ length: 7 }, (_, i) => {
     const d = addDays(first, i)
-    return { d, dt: parseDate(d), n: active(d).length, closed: isClosed(data, d) }
+    return { d, dt: parseDate(d), n: active(d).length, closed: isClosed(data, d), mark: offOn(data, d)?.mark ?? '' }
   })
 })
 const list = computed(() => active(ui.adminDate))
 const blocks = computed(() => data.blocks.filter(b => b.date === ui.adminDate))
 const closed = computed(() => isClosed(data, ui.adminDate))
+const off = computed(() => offOn(data, ui.adminDate))
 
 // 時間軸要包住營業時間，也要包住改過營業時間後落在外面的預約
 const range = computed(() => {
@@ -146,14 +148,14 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
 
       <div class="mt-4 grid grid-cols-7 gap-1" role="group" aria-label="選日期">
         <button
-          v-for="x in week" :key="x.d" type="button" :aria-pressed="x.d === ui.adminDate" :aria-label="`${dateLabel(x.d)}${x.n ? `${x.n} 位客人` : x.closed ? '公休' : '沒有預約'}`"
+          v-for="x in week" :key="x.d" type="button" :aria-pressed="x.d === ui.adminDate" :aria-label="`${dateLabel(x.d)}${x.n ? `${x.n} 位客人` : x.closed ? (x.mark ? markName(x.mark) : '公休') : '沒有預約'}`"
           class="flex flex-col items-center gap-0.5 rounded-2xl py-2 transition-colors"
           :class="x.d === ui.adminDate ? 'bg-accent text-on-accent' : 'hover:bg-soft'"
           @click="ui.adminDate = x.d"
         >
           <span class="text-[13px]" :class="{ 'text-muted': x.d !== ui.adminDate }">{{ WEEK[x.dt.getDay()] }}</span>
           <b class="text-lg tabular-nums" :class="{ 'text-accent-ink': x.d === today && x.d !== ui.adminDate }">{{ x.dt.getDate() }}</b>
-          <span class="text-[13px] tabular-nums" :class="{ 'text-muted': x.d !== ui.adminDate }">{{ x.n ? `${x.n} 位` : x.closed ? '休' : '空' }}</span>
+          <span class="text-[13px] tabular-nums" :class="{ 'text-muted': x.d !== ui.adminDate }">{{ x.n ? `${x.n} 位` : x.closed ? markIcon(x.mark) || '休' : '空' }}</span>
         </button>
       </div>
 
@@ -181,7 +183,7 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
     </div>
 
     <div>
-      <p v-if="closed" class="mb-5 rounded-2xl bg-soft p-5">這天公休，客人不能預約。<b v-if="list.length" class="text-danger">還有 {{ list.length }} 筆預約要處理。</b></p>
+      <p v-if="closed" class="mb-5 rounded-2xl bg-soft p-5">{{ off ? `${markIcon(off.mark)} 這天${markName(off.mark)}` : '這天公休' }}，客人不能預約。<b v-if="list.length" class="text-danger">還有 {{ list.length }} 筆預約要處理。</b></p>
 
       <div class="mb-5 flex justify-end">
         <div class="seg" role="group" aria-label="行程的看法">

@@ -30,6 +30,18 @@ beforeEach(() => {
 afterEach(() => { w?.unmount(); vi.useRealTimers() })
 
 describe('客人預約', () => {
+  it('先從月曆選日期，選完服務直接看到那天的時間；放不下會說明換到哪天', async () => {
+    data.settings.off = []
+    show(BookingPage)
+    await w.find('[aria-label="1/5（二）可以預約"]').trigger('click')
+    expect(w.text()).toContain('1/5（二）想做什麼')
+    await w.findAll('button').find(x => x.text().startsWith('剪髮'))!.trigger('click'); await flushPromises()
+    expect(draft.date).toBe('2027-01-05')
+    expect(w.text()).not.toContain('放不下')
+    data.blocks.push({ id: 'x', date: '2027-01-05', start: 660, end: 1200, reason: '進修' }); await flushPromises()
+    expect(draft.date).not.toBe('2027-01-05')
+    expect(w.text()).toContain('1/5（二）放不下 60 分鐘')
+  })
   it('從選服務到拿到代碼，再用代碼查詢、改期、取消', async () => {
     const before = data.bookings.length
     show(BookingPage)
@@ -189,8 +201,32 @@ describe('髮型師後台', () => {
     show(AdminPage)
     await w.find('#off-date').setValue('2026-12-29')
     await w.find('#off-date').element.closest('form')!.dispatchEvent(new Event('submit')); await flushPromises()
-    expect(data.settings.daysOff).toContain('2026-12-29')
+    expect(data.settings.off.at(-1)).toMatchObject({ from: '2026-12-29', to: '2026-12-29', mark: '' })
     expect(w.text()).toContain('落在營業時間外')
+  })
+  it('一次排一段出國，客人的月曆上變成國旗而且不能選', async () => {
+    data.settings.off = []
+    ui.adminTab = 'settings'
+    show(AdminPage)
+    await w.find('#off-date').setValue('2027-01-12')
+    await w.find('#off-to').setValue('2027-01-14')
+    await w.find('#off-mark').setValue('KR')
+    w.find('#off-date').element.closest('form')!.dispatchEvent(new Event('submit')); await flushPromises()
+    w.unmount()
+    show(BookingPage)
+    expect(w.text()).toContain('JANUARY') // 12/27 只剩幾天，直接翻到下個月
+    for (const d of ['1/12（二）', '1/13（三）', '1/14（四）']) {
+      const c = w.find(`[aria-label="${d}去韓國"]`)
+      expect(c.text()).toBe('🇰🇷')
+      expect(c.attributes('disabled')).toBeDefined()
+    }
+    expect(w.text()).toContain('1/12 到 1/14 去韓國')
+  })
+  it('換背景', async () => {
+    ui.adminTab = 'settings'
+    show(AdminPage)
+    await w.find('[aria-label="酒紅"]').trigger('click')
+    expect(data.settings.cover).toMatchObject({ preset: 'wine', image: '' })
   })
 })
 

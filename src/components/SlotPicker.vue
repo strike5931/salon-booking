@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { data, now } from '../lib/store'
-import { freeSlots, isClosed } from '../lib/slots'
+import { freeSlots, isClosed, offOn } from '../lib/slots'
+import { markIcon, markName } from '../lib/marks'
 import { addDays, dateLabel, hm, parseDate, toDateStr, WEEK, weekday } from '../lib/time'
 import Icon from './Icon.vue'
 
@@ -29,7 +30,17 @@ const groups = computed(() => [
 ].filter(g => g.list.length))
 
 // 沒選日期或那天已經沒空，就停在最近有空的一天；選好的時間被占走就清掉
-watch(open, () => { if (!slots.value.length) date.value = soonest.value[0]?.d ?? '' }, { immediate: true })
+const skipped = ref('')
+watch(open, () => {
+  if (slots.value.length) return
+  skipped.value = date.value
+  date.value = soonest.value[0]?.d ?? ''
+}, { immediate: true })
+function choose(d: string, t?: number) {
+  skipped.value = ''
+  date.value = d
+  if (t !== undefined) start.value = t
+}
 watch(slots, list => { if (start.value !== null && !list.includes(start.value)) start.value = null }, { immediate: true })
 
 // 月曆一次看四週，從這週開始。照月份分頁的話，月底會只剩幾天可以選
@@ -47,9 +58,10 @@ const cells = computed(() => {
     days: Array.from({ length: SPAN }, (_, i) => {
       const d = addDays(from, i)
       const free = open.value.get(d)?.length ?? 0
-      const why = d < today.value || d > last.value ? '不開放' : isClosed(data, d) ? '公休' : free ? `可約 ${free} 個時段` : '已滿'
+      const off = offOn(data, d)
+      const why = d < today.value || d > last.value ? '不開放' : isClosed(data, d) ? (off ? markName(off.mark) : '公休') : free ? `可約 ${free} 個時段` : '已滿'
       const n = parseDate(d).getDate()
-      return { d, n, month: n === 1 || !i ? `${parseDate(d).getMonth() + 1}月` : '', free, full: why === '已滿', label: `${dateLabel(d)}${why}${props.waitable && why === '已滿' ? '，可以候補' : ''}` }
+      return { d, n, month: n === 1 || !i ? `${parseDate(d).getMonth() + 1}月` : '', free, flag: off ? markIcon(off.mark) : '', full: why === '已滿', label: `${dateLabel(d)}${why}${props.waitable && why === '已滿' ? '，可以候補' : ''}` }
     }),
   }
 })
@@ -63,7 +75,7 @@ const cells = computed(() => {
         <button
           v-for="s in soonest" :key="s.d" type="button"
           class="min-h-11 rounded-full bg-accent-soft px-4 text-[15px] font-medium text-accent-ink tabular-nums"
-          @click="date = s.d; start = s.t"
+          @click="choose(s.d, s.t)"
         >{{ dateLabel(s.d) }}{{ hm(s.t) }}</button>
       </div>
     </div>
@@ -80,14 +92,16 @@ const cells = computed(() => {
         v-for="c in cells.days" :key="c.d" type="button" :disabled="!c.free && !(waitable && c.full)" :aria-pressed="c.d === date" :aria-label="c.label"
         class="my-0.5 flex aspect-square w-full max-w-11 flex-col items-center justify-center rounded-full leading-none tabular-nums transition-colors"
         :class="[
-          c.d === date ? 'bg-accent font-bold text-on-accent' : c.free ? 'font-medium hover:bg-accent-soft' : waitable && c.full ? 'border border-dashed border-muted text-muted hover:bg-soft' : 'text-muted opacity-50',
+          c.d === date ? 'bg-accent font-bold text-on-accent' : c.free ? 'font-medium hover:bg-accent-soft' : waitable && c.full ? 'border border-dashed border-muted text-muted hover:bg-soft' : c.flag ? '' : 'text-muted opacity-50',
           c.d === today && c.d !== date ? 'ring-1 ring-muted ring-inset' : '',
         ]"
-        @click="c.free ? (date = c.d) : emit('wait', c.d)"
-      ><span v-if="c.month" class="mb-0.5 text-[11px] font-medium">{{ c.month }}</span>{{ c.n }}</button>
+        @click="c.free ? choose(c.d) : emit('wait', c.d)"
+      ><span v-if="c.month" class="mb-0.5 text-[11px] font-medium">{{ c.month }}</span><span v-if="c.flag" class="text-2xl">{{ c.flag }}</span><template v-else>{{ c.n }}</template></button>
     </div>
 
     <p v-if="waitable && cells.days.some(c => c.full)" class="mt-2 text-sm text-muted">虛線圈起來的日期約滿了，點一下可以候補。</p>
+
+    <p v-if="skipped && date" class="mt-3 rounded-xl bg-soft p-3" role="status">{{ dateLabel(skipped) }}放不下 {{ minutes }} 分鐘，先換到最近的 {{ dateLabel(date) }}。</p>
 
     <div v-for="g in groups" :key="g.name" class="mt-5">
       <h3 class="mb-2 text-sm font-medium text-muted">{{ dateLabel(date) }}{{ g.name }}</h3>

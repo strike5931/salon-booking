@@ -1,17 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { addService, data, now, resetDemo } from '../lib/store'
+import { addOff, addService, data, now, removeOff, resetDemo } from '../lib/store'
 import { isClosed } from '../lib/slots'
+import { markIcon, markName, PLACES } from '../lib/marks'
+import { PRESETS, readCover } from '../lib/cover'
 import { dateLabel, hm, toDateStr, WEEK, weekday } from '../lib/time'
+import MonthCover from './MonthCover.vue'
 
 const halfHours = Array.from({ length: 49 }, (_, i) => i * 30)
 const ORDER = [1, 2, 3, 4, 5, 6, 0]
 const today = computed(() => toDateStr(now.value))
-const off = ref('')
-const upcomingOff = computed(() => data.settings.daysOff.filter(d => d >= today.value).sort())
-function addOff() {
-  if (off.value && off.value >= today.value && !data.settings.daysOff.includes(off.value)) data.settings.daysOff.push(off.value)
-  off.value = ''
+const off = ref({ from: '', to: '', mark: '' })
+const upcomingOff = computed(() => data.settings.off.filter(o => o.to >= today.value).sort((a, b) => (a.from < b.from ? -1 : 1)))
+function saveOff() {
+  if (!off.value.from || off.value.from < today.value) return
+  addOff(off.value.from, off.value.to, off.value.mark)
+  off.value = { from: '', to: '', mark: '' }
+}
+
+const cover = computed(() => data.settings.cover)
+const coverError = ref('')
+async function upload(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  coverError.value = ''
+  if (!file) return
+  try { Object.assign(data.settings.cover, await readCover(file)) } catch { coverError.value = '這張圖打不開，請換一張 JPG 或 PNG。' }
 }
 // 改了營業時間或休假之後，落在外面的預約要提醒髮型師處理
 const orphan = computed(() => data.bookings.filter(b => {
@@ -43,15 +58,36 @@ const asking = ref(false)
     </section>
 
     <section class="panel">
-      <h2 class="mb-4 text-lg">特別休假</h2>
-      <form class="flex items-end gap-3" @submit.prevent="addOff">
-        <div class="grow sm:max-w-60"><label class="label" for="off-date">哪一天休</label><input id="off-date" v-model="off" type="date" :min="today" class="field" /></div>
-        <button class="btn-main shrink-0" type="submit" :disabled="!off">加入</button>
+      <h2 class="mb-4 text-lg">休假和出國</h2>
+      <form class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]" @submit.prevent="saveOff">
+        <div><label class="label" for="off-date">從哪天</label><input id="off-date" v-model="off.from" type="date" :min="today" class="field" /></div>
+        <div><label class="label" for="off-to">到哪天（只休一天可不填）</label><input id="off-to" v-model="off.to" type="date" :min="off.from || today" class="field" /></div>
+        <div><label class="label" for="off-mark">月曆上的標記</label><select id="off-mark" v-model="off.mark" class="field"><option value="">● 休息</option><option v-for="p in PLACES" :key="p[0]" :value="p[0]">{{ markIcon(p[0]) }} {{ p[1] }}</option></select></div>
+        <button class="btn-main" type="submit" :disabled="!off.from">加入</button>
       </form>
-      <ul class="mt-3 flex flex-wrap gap-2">
-        <li v-for="d in upcomingOff" :key="d" class="flex items-center rounded-full bg-soft pl-4 tabular-nums">{{ dateLabel(d) }}<button type="button" class="min-h-11 px-4 font-medium text-accent-ink" @click="data.settings.daysOff = data.settings.daysOff.filter(x => x !== d)">移除</button></li>
+      <ul class="mt-4">
+        <li v-for="o in upcomingOff" :key="o.id" class="flex min-h-14 items-center justify-between gap-3 border-t border-line tabular-nums">
+          <span>{{ markIcon(o.mark) || '●' }} {{ dateLabel(o.from) }}<template v-if="o.to !== o.from">到 {{ dateLabel(o.to) }}</template>{{ markName(o.mark) }}</span>
+          <button type="button" class="btn-text -mr-3" :aria-label="`移除 ${dateLabel(o.from)}的休假`" @click="removeOff(o.id)">移除</button>
+        </li>
       </ul>
-      <p v-if="!upcomingOff.length" class="mt-3 text-muted">還沒有排休假。</p>
+      <p v-if="!upcomingOff.length" class="text-muted">還沒有排休假。</p>
+    </section>
+
+    <section class="panel">
+      <h2 class="mb-4 text-lg">月曆背景</h2>
+      <div class="flex flex-wrap items-center gap-3" role="group" aria-label="選背景">
+        <button
+          v-for="p in PRESETS" :key="p.id" type="button" :aria-pressed="!cover.image && cover.preset === p.id" :aria-label="p.name" :title="p.name"
+          class="size-14 rounded-2xl bg-cover bg-center ring-offset-2 ring-offset-card" :class="{ 'ring-2 ring-accent-ink': !cover.image && cover.preset === p.id }"
+          :style="{ backgroundImage: `url(&quot;${p.src}&quot;)` }" @click="cover.preset = p.id; cover.image = ''"
+        />
+        <label class="btn-line cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent-ink">{{ cover.image ? '換一張圖' : '用自己的圖' }}<input id="cover-file" type="file" accept="image/*" class="sr-only" @change="upload" /></label>
+        <button v-if="cover.image" class="btn-text" type="button" @click="cover.image = ''">拿掉圖片</button>
+      </div>
+      <p v-if="coverError" class="error mt-3" role="alert">{{ coverError }}</p>
+      <p class="mt-4 mb-2 text-sm text-muted">客人會看到的樣子</p>
+      <div inert><MonthCover :key="data.settings.off.length" /></div>
     </section>
 
     <section class="panel">
