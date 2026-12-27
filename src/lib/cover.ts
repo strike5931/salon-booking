@@ -7,7 +7,7 @@ function cloth(base: string, light: string, dark: string) {
     const bend = 90 + (i * 53) % 130
     return `<path d="M-60 ${y + bend}C180 ${y - bend} 420 ${y + bend * 1.9} 860 ${y - bend * 1.2}" stroke="${i % 2 ? dark : light}" stroke-width="${46 + (i * 37) % 44}"/>`
   }).join('')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice"><filter id="b" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="24"/></filter><path fill="${base}" d="M0 0h800v1000H0z"/><g fill="none" opacity=".8" filter="url(#b)">${folds}</g></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice"><filter id="b" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="24"/></filter><path fill="${base}" d="M0 0h800v1000H0z"/><g fill="none" opacity=".8" filter="url(#b)">${folds}</g></svg>`
   return `data:image/svg+xml,${encodeURIComponent(svg)}`
 }
 

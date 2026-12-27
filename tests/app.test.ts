@@ -222,6 +222,15 @@ describe('髮型師後台', () => {
     }
     expect(w.text()).toContain('1/12 到 1/14 去韓國')
   })
+  it('後台翻到哪個月，就做那個月的限動圖片', async () => {
+    ui.adminTab = 'settings'
+    show(AdminPage)
+    expect(w.text()).toContain('JANUARY')
+    await w.find('[aria-label="下個月"]').trigger('click')
+    expect(w.text()).toContain('FEBRUARY')
+    await click('做成限動圖片')
+    expect(w.find('dialog').text()).toContain('2月的限動圖片')
+  })
   it('換背景', async () => {
     ui.adminTab = 'settings'
     show(AdminPage)

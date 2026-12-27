@@ -4,8 +4,10 @@ import { addOff, addService, data, now, removeOff, resetDemo } from '../lib/stor
 import { isClosed } from '../lib/slots'
 import { markIcon, markName, PLACES } from '../lib/marks'
 import { PRESETS, readCover } from '../lib/cover'
-import { dateLabel, hm, toDateStr, WEEK, weekday } from '../lib/time'
+import { addDays, dateLabel, hm, toDateStr, WEEK, weekday } from '../lib/time'
+import { monthOf } from '../lib/month'
 import MonthCover from './MonthCover.vue'
+import StorySheet from './StorySheet.vue'
 
 const halfHours = Array.from({ length: 49 }, (_, i) => i * 30)
 const ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -19,6 +21,8 @@ function saveOff() {
 }
 
 const cover = computed(() => data.settings.cover)
+const month = ref(monthOf(addDays(today.value, 6)))
+const story = ref(false)
 const coverError = ref('')
 async function upload(e: Event) {
   const input = e.target as HTMLInputElement
@@ -87,7 +91,9 @@ const asking = ref(false)
       </div>
       <p v-if="coverError" class="error mt-3" role="alert">{{ coverError }}</p>
       <p class="mt-4 mb-2 text-sm text-muted">客人會看到的樣子</p>
-      <div inert><MonthCover :key="data.settings.off.length" /></div>
+      <MonthCover v-model:month="month" preview />
+      <button class="btn-line mt-4 w-full sm:w-auto" type="button" @click="story = true">做成限動圖片</button>
+      <StorySheet v-if="story" :month="month" @close="story = false" />
     </section>
 
     <section class="panel">
