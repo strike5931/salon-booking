@@ -9,7 +9,7 @@ const TUE = '2027-01-05'
 const make = (): SalonData => ({ ...seed(now), bookings: [], blocks: [] })
 const booking = (p: Partial<Booking> = {}): Booking => ({
   id: 'a', code: '1234', serviceId: 'cut', serviceName: '剪髮', minutes: 60, price: 800, date: TUE, start: 720,
-  name: '測試', phone: '0912555000', ig: '', note: '', status: 'booked', source: 'web', ...p,
+  name: '測試', phone: '0912555000', ig: '', note: '', status: 'booked', source: 'web', createdAt: '', ...p,
 })
 
 describe('空檔計算', () => {

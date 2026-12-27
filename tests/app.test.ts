@@ -25,7 +25,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   resetDemo()
   Object.assign(draft, { serviceId: '', date: '', start: null, name: '', phone: '', ig: '', note: '' })
-  Object.assign(ui, { adminDate: '2026-12-29', adminTab: 'day', doneId: '' })
+  Object.assign(ui, { adminDate: '2026-12-29', adminTab: 'day', dayView: 'time', doneId: '' })
 })
 afterEach(() => { w?.unmount(); vi.useRealTimers() })
 
@@ -34,7 +34,9 @@ describe('客人預約', () => {
     const before = data.bookings.length
     show(BookingPage)
     await w.findAll('button').find(x => x.text().startsWith('剪髮'))!.trigger('click')
-    await time().at(-1)!.trigger('click')
+    expect(w.find('#c-name').exists()).toBe(false)
+    await time().at(-1)!.trigger('click'); await flushPromises()
+    expect(time().length).toBe(0) // 選好時間，這一步就收起來
     await w.find('form').trigger('submit'); await flushPromises()
     expect(w.text()).toContain('請填姓名')
     expect(data.bookings.length).toBe(before)
@@ -47,7 +49,7 @@ describe('客人預約', () => {
     expect(b).toMatchObject({ name: '測試客人', phone: '0912555099', status: 'booked', source: 'web' })
     expect(w.text()).toContain(b.code)
 
-    await click('再約一筆')
+    await click('完成')
     await click('查詢預約')
     await w.find('#q-phone').setValue('0912555099')
     await w.find('#q-code').setValue('0000')
@@ -60,12 +62,73 @@ describe('客人預約', () => {
     await nextTick()
     await click('改期')
     const t = time()[0]; const label = t.text()
-    await t.trigger('click'); await click('改到這個時間')
+    await t.trigger('click'); await w.findAll('button').find(x => x.text().startsWith('改到'))!.trigger('click'); await flushPromises()
     expect(w.find('dialog').text()).toContain(label)
     expect(canPlace(data, b.date, b.start, b.minutes, { now: new Date(), ignoreId: b.id })).toBe(true)
 
     await click('取消預約'); await click('確定取消')
     expect(b.status).toBe('cancelled')
+  })
+  it('回頭換成比較長的服務，放不下的時間要重選', async () => {
+    show(BookingPage)
+    const pick = (t: string) => w.findAll('button').find(x => x.text().startsWith(t))!.trigger('click')
+    await pick('剪髮')
+    await time().at(-1)!.trigger('click'); await flushPromises()
+    expect(w.find('#c-name').exists()).toBe(true)
+    await w.find('[aria-label="更改服務"]').trigger('click')
+    await pick('燙髮'); await flushPromises()
+    expect(draft.start).toBe(null)
+    expect(time().length).toBeGreaterThan(0)
+  })
+  it('按最近的空檔直接帶到填資料', async () => {
+    show(BookingPage)
+    await w.findAll('button').find(x => x.text().startsWith('剪髮'))!.trigger('click')
+    await w.findAll('button').find(x => /^\d+\/\d+（.）\d\d:\d\d$/.test(x.text()))!.trigger('click'); await flushPromises()
+    expect(draft.start).not.toBe(null)
+    expect(w.find('#c-name').exists()).toBe(true)
+  })
+  it('送出時時段已被訂走，回到選時間並說明', async () => {
+    show(BookingPage)
+    await w.findAll('button').find(x => x.text().startsWith('剪髮'))!.trigger('click')
+    await time().at(-1)!.trigger('click'); await flushPromises()
+    await w.find('#c-name').setValue('慢一步'); await w.find('#c-phone').setValue('0912555098')
+    data.bookings.push({ ...data.bookings[0], id: 'race', date: draft.date, start: draft.start!, minutes: 60, status: 'booked' })
+    await w.find('form').trigger('submit'); await flushPromises()
+    expect(w.text()).toContain('剛剛被訂走了')
+    expect(draft.name).toBe('慢一步')
+  })
+})
+
+describe('候補和暫停線上預約', () => {
+  it('約滿的日期可以候補，同一天不會重複排', async () => {
+    data.blocks.push({ id: 'all', date: '2026-12-30', start: 660, end: 1200, reason: '進修' })
+    data.waiting = []
+    show(BookingPage)
+    await w.findAll('button').find(x => x.text().startsWith('剪髮'))!.trigger('click')
+    for (let i = 0; i < 2; i++) {
+      await w.find('[aria-label^="12/30"]').trigger('click')
+      await w.find('#w-name').setValue('等等看'); await w.find('#w-phone').setValue('0912555066')
+      await w.find('dialog form').trigger('submit'); await flushPromises()
+      expect(w.text()).toContain('排進候補了')
+      await click('選其他日期')
+    }
+    expect(data.waiting).toMatchObject([{ name: '等等看', date: '2026-12-30' }])
+  })
+  it('暫停的號碼不能線上約，填好的時間留著', async () => {
+    data.profiles['0912555055'] = { note: '', tags: [], blocked: true }
+    show(BookingPage)
+    await w.findAll('button').find(x => x.text().startsWith('剪髮'))!.trigger('click')
+    await time().at(-1)!.trigger('click'); await flushPromises()
+    await w.find('#c-name').setValue('某人'); await w.find('#c-phone').setValue('0912555055')
+    const n = data.bookings.length
+    await w.find('form').trigger('submit'); await flushPromises()
+    expect(w.text()).toContain('請直接聯絡髮型師')
+    expect(data.bookings.length).toBe(n)
+  })
+  it('舊版存的資料缺新欄位也能用', () => {
+    const { waiting: _w, profiles: _p, ...old } = JSON.parse(JSON.stringify(data))
+    restoreUi({ v: 1, data: old })
+    expect(data.waiting).toEqual([]); expect(data.profiles).toEqual({})
   })
 })
 
@@ -99,6 +162,28 @@ describe('髮型師後台', () => {
     expect(w.text()).toContain('請先改期')
     expect(data.blocks.length).toBe(0)
   })
+  it('從候補安排成預約，候補就會移除，復原時回來', async () => {
+    data.waiting.push({ id: 'w1', date: '2026-12-29', serviceId: 'cut', serviceName: '剪髮', name: '候補客', phone: '0912555077', createdAt: '' })
+    show(AdminPage)
+    await w.find('[aria-label="安排候補客的時間"]').trigger('click'); await flushPromises()
+    await time().at(-1)!.trigger('click')
+    await w.find('dialog form').trigger('submit'); await flushPromises()
+    expect(data.waiting.some(x => x.id === 'w1')).toBe(false)
+    expect(data.bookings.at(-1)).toMatchObject({ name: '候補客', phone: '0912555077', source: 'manual' })
+    await click('復原')
+    expect(data.waiting.some(x => x.id === 'w1')).toBe(true)
+  })
+  it('清單看得到來源和來過幾次，顧客可以搜尋和加標籤', async () => {
+    show(AdminPage)
+    await click('清單')
+    expect(w.text()).toMatch(/客人自己約|手動新增/)
+    await click('顧客')
+    await w.find('#cust-q').setValue('推剪')
+    expect(w.findAll('li button').length).toBe(1)
+    await w.find('li button').trigger('click')
+    await w.find('#p-tag').setValue('週末'); await w.find('dialog form').trigger('submit')
+    expect(data.profiles['0912555013'].tags).toContain('週末')
+  })
   it('加休假後提醒受影響的預約', async () => {
     ui.adminTab = 'settings'
     show(AdminPage)
@@ -116,7 +201,13 @@ it('重新載入後接回填到一半的內容', () => {
   restoreUi(s)
   expect(draft.name).toBe('填到一半')
 })
-it('整個 App 可以啟動', () => {
+it('整個 App 可以啟動，日夜配色可以切換，切回來就繼續跟著裝置', async () => {
   show(App)
   expect(w.text()).toContain('預約剪髮')
+  await w.find('[aria-label="換成黑夜配色"]').trigger('click')
+  expect(document.documentElement.dataset.mode).toBe('night')
+  expect(localStorage.getItem('salon-booking-mode')).toBe('night')
+  await w.find('[aria-label="換成白天配色"]').trigger('click')
+  expect(document.documentElement.dataset.mode).toBeUndefined()
+  expect(localStorage.getItem('salon-booking-mode')).toBe(null)
 })

@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
-import { createBooking, data, findBooking, moveBooking, now, setStatus } from '../lib/store'
-import { customerCanChange } from '../lib/slots'
+import { computed, nextTick, ref, watch } from 'vue'
+import { BLOCKED, createBooking, data, findBooking, joinWaiting, moveBooking, now, setStatus } from '../lib/store'
+import { canPlace, customerCanChange } from '../lib/slots'
 import { clearDraft, draft, ui } from '../lib/ui'
 import { dateLabel, hm } from '../lib/time'
-import type { Booking } from '../lib/types'
+import type { Booking, Service } from '../lib/types'
 import SlotPicker from './SlotPicker.vue'
 import Sheet from './Sheet.vue'
+import Icon from './Icon.vue'
 
 const services = computed(() => data.services.filter(s => s.active))
 const service = computed(() => services.value.find(s => s.id === draft.serviceId))
@@ -14,22 +15,61 @@ const done = computed(() => data.bookings.find(b => b.id === ui.doneId))
 const errors = ref<{ name?: string; phone?: string; form?: string }>({})
 const price = (n: number) => `NT$${n.toLocaleString('en-US')}`
 
-async function submit() {
+// 一次只展開一步，做完的收成一行，按「更改」可以回去
+const editing = ref<0 | 1 | 2>(0)
+const step = computed(() => editing.value || (!service.value ? 1 : draft.start === null ? 2 : 3))
+const when = computed(() => (service.value && draft.start !== null ? `${dateLabel(draft.date)}${hm(draft.start)}` : ''))
+
+function pickService(s: Service) {
+  draft.serviceId = s.id
+  // 換成比較長的服務，原本的時間可能放不下
+  if (draft.start !== null && !canPlace(data, draft.date, draft.start, s.minutes, { now: new Date() })) draft.start = null
+  editing.value = 0
+}
+function pickTime(t: number | null) {
+  draft.start = t
+  if (t !== null) editing.value = 0
+}
+watch(step, async n => {
+  await nextTick()
+  const h = document.getElementById(`step-${n}`)
+  h?.focus({ preventScroll: true })
+  h?.scrollIntoView?.({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+})
+
+/** 檢查姓名手機，沒填好就停在第一個要改的欄位 */
+async function contactOk(prefix: string) {
   errors.value = {}
   if (!draft.name.trim()) errors.value.name = '請填姓名，髮型師才知道是誰。'
   if (!/^09\d{8}$/.test(draft.phone.replace(/\D/g, ''))) errors.value.phone = '請填 09 開頭的 10 碼手機號碼。'
-  if (errors.value.name || errors.value.phone) {
-    await nextTick()
-    document.getElementById(errors.value.name ? 'c-name' : 'c-phone')?.focus()
-    return
-  }
+  if (!errors.value.name && !errors.value.phone) return true
+  await nextTick()
+  document.getElementById(`${prefix}-${errors.value.name ? 'name' : 'phone'}`)?.focus()
+  return false
+}
+
+// 約滿的日期可以候補
+const waitDate = ref('')
+const waited = ref(false)
+function openWait(d: string) { waitDate.value = d; waited.value = false; errors.value = {} }
+async function wait() {
+  if (!(await contactOk('w')) || !service.value) return
+  try { joinWaiting({ date: waitDate.value, service: service.value, name: draft.name, phone: draft.phone }); waited.value = true }
+  catch (e) { errors.value.form = (e as Error).message }
+}
+
+async function submit() {
+  if (!(await contactOk('c'))) return
   if (!service.value || draft.start === null) return
   try {
     const b = createBooking({ ...draft, service: service.value, start: draft.start, source: 'web' })
     ui.doneId = b.id
     clearDraft()
     scrollTo({ top: 0 })
-  } catch (e) { errors.value.form = (e as Error).message }
+  } catch (e) {
+    errors.value.form = (e as Error).message
+    if (errors.value.form !== BLOCKED) draft.start = null
+  }
 }
 
 // 查詢、改期、取消
@@ -63,84 +103,125 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
 </script>
 
 <template>
-  <main class="mx-auto max-w-2xl px-4 pt-6 pb-36">
-    <section v-if="done" aria-live="polite">
-      <h1 class="text-3xl">{{ done.status === 'cancelled' ? '這筆預約已取消' : '預約好了' }}</h1>
-      <div class="mt-5 overflow-hidden rounded-2xl bg-brand text-white">
-        <div class="pole h-3" />
-        <div class="p-5">
-          <p class="text-4xl font-black tabular-nums">{{ dateLabel(done.date) }}</p>
-          <p class="mt-1 text-4xl font-black tabular-nums">{{ hm(done.start) }}</p>
-          <p class="mt-4">{{ done.serviceName }}，約 {{ done.minutes }} 分鐘，{{ price(done.price) }}</p>
-          <p>{{ done.name }}</p>
-          <p class="mt-4 border-t border-white/35 pt-4">預約代碼 <b class="text-2xl tabular-nums">{{ done.code }}</b></p>
+  <main class="mx-auto max-w-5xl px-4 pt-8 pb-16 sm:px-6 sm:pt-12">
+    <section v-if="done" class="mx-auto max-w-md" aria-live="polite">
+      <div class="panel !p-7 text-center">
+        <span v-if="done.status !== 'cancelled'" class="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-accent-soft text-accent-ink"><Icon name="check" class="!size-7" /></span>
+        <h1 class="text-2xl">{{ done.status === 'cancelled' ? '這筆預約已取消' : '預約好了' }}</h1>
+        <p class="mt-4 text-3xl font-bold tabular-nums">{{ dateLabel(done.date) }}{{ hm(done.start) }}</p>
+        <p class="mt-2 text-muted">{{ done.name }}，{{ done.serviceName }}，約 {{ done.minutes }} 分鐘，{{ price(done.price) }}</p>
+        <div class="mt-6 rounded-2xl bg-soft p-4">
+          <p class="text-sm text-muted">預約代碼</p>
+          <p class="text-3xl font-bold tracking-widest tabular-nums">{{ done.code }}</p>
+          <p class="mt-1 text-sm text-muted">用手機號碼和這組代碼可以查詢、改期或取消。</p>
         </div>
-      </div>
-      <p class="mt-4 text-muted">之後用手機號碼和這組代碼，就能查詢、改期或取消。</p>
-      <div class="mt-5 flex flex-wrap gap-3">
-        <button class="btn-main" type="button" @click="ui.doneId = ''">再約一筆</button>
-        <button class="btn-line" type="button" @click="open(done)">改期或取消</button>
+        <div class="actions sm:justify-center">
+          <button class="btn-main" type="button" @click="ui.doneId = ''">完成</button>
+          <button class="btn-line" type="button" @click="open(done)">改期或取消</button>
+        </div>
       </div>
     </section>
 
-    <form v-else novalidate @submit.prevent="submit">
-      <div class="flex items-start justify-between gap-3">
-        <h1 class="text-3xl">預約剪髮</h1>
+    <template v-else>
+      <div class="mb-6 flex items-center justify-between gap-3 sm:mb-8">
+        <h1 class="text-3xl sm:text-4xl">預約剪髮</h1>
         <button class="btn-line shrink-0" type="button" @click="open()">查詢預約</button>
       </div>
 
-      <h2 class="mt-7 mb-3 text-xl">想做什麼</h2>
-      <div class="grid gap-2 sm:grid-cols-2">
-        <button
-          v-for="s in services" :key="s.id" type="button" :aria-pressed="s.id === draft.serviceId"
-          class="flex min-h-16 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left"
-          :class="s.id === draft.serviceId ? 'border-brand bg-brand text-white' : 'border-line bg-card'"
-          @click="draft.serviceId = s.id"
-        >
-          <span><b class="block font-bold">{{ s.name }}</b><span class="text-sm">約 {{ s.minutes }} 分鐘</span></span>
-          <span class="font-bold tabular-nums">{{ price(s.price) }}</span>
-        </button>
+      <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <form class="grid gap-3" novalidate @submit.prevent="submit">
+          <section class="panel">
+            <div class="flex items-center justify-between gap-3">
+              <h2 id="step-1" tabindex="-1" class="scroll-mt-20 text-lg">{{ step === 1 ? '想做什麼' : service?.name }}</h2>
+              <button v-if="step !== 1" class="btn-text -mr-3" type="button" aria-label="更改服務" @click="editing = 1">更改</button>
+            </div>
+            <p v-if="step !== 1 && service" class="text-muted">約 {{ service.minutes }} 分鐘，{{ price(service.price) }}</p>
+            <div v-if="step === 1" class="mt-4 grid gap-2">
+              <button
+                v-for="s in services" :key="s.id" type="button" :aria-pressed="s.id === draft.serviceId"
+                class="flex min-h-16 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors"
+                :class="s.id === draft.serviceId ? 'border-accent-ink bg-accent-soft' : 'border-line hover:border-accent-ink'"
+                @click="pickService(s)"
+              >
+                <span><b class="block font-medium">{{ s.name }}</b><span class="text-sm text-muted">約 {{ s.minutes }} 分鐘</span></span>
+                <span class="font-medium tabular-nums">{{ price(s.price) }}</span>
+              </button>
+              <p v-if="!services.length" class="text-muted">目前沒有開放預約的服務。</p>
+            </div>
+          </section>
+
+          <section class="panel" :class="{ 'text-muted': step < 2 }">
+            <div class="flex items-center justify-between gap-3">
+              <h2 id="step-2" tabindex="-1" class="scroll-mt-20 text-lg tabular-nums">{{ step === 2 || !when ? '什麼時候來' : when }}</h2>
+              <button v-if="step !== 2 && when" class="btn-text -mr-3" type="button" aria-label="更改時間" @click="editing = 2">更改</button>
+            </div>
+            <p v-if="errors.form && step === 2" class="error mt-2" role="alert">{{ errors.form }}</p>
+            <SlotPicker v-if="step === 2 && service" v-model:date="draft.date" class="mt-4" :start="draft.start" :minutes="service.minutes" waitable @update:start="pickTime" @wait="openWait" />
+          </section>
+
+          <section class="panel" :class="{ 'text-muted': step < 3 }">
+            <h2 id="step-3" tabindex="-1" class="scroll-mt-20 text-lg">怎麼聯絡你</h2>
+            <div v-if="step === 3" class="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label class="label" for="c-name">姓名</label>
+                <input id="c-name" v-model="draft.name" class="field" autocomplete="name" :aria-invalid="!!errors.name" aria-describedby="e-name" />
+                <p id="e-name" class="error mt-1">{{ errors.name }}</p>
+              </div>
+              <div>
+                <label class="label" for="c-phone">手機</label>
+                <input id="c-phone" v-model="draft.phone" class="field" type="tel" inputmode="tel" autocomplete="tel" placeholder="0912555000" :aria-invalid="!!errors.phone" aria-describedby="e-phone" />
+                <p id="e-phone" class="error mt-1">{{ errors.phone }}</p>
+              </div>
+              <div>
+                <label class="label" for="c-ig">Instagram 帳號（選填）</label>
+                <input id="c-ig" v-model="draft.ig" class="field" autocapitalize="none" autocomplete="off" />
+              </div>
+              <div>
+                <label class="label" for="c-note">想跟髮型師說的話（選填）</label>
+                <input id="c-note" v-model="draft.note" class="field" maxlength="200" autocomplete="off" />
+              </div>
+              <div class="sm:col-span-2">
+                <p v-if="data.settings.changeHours" class="mb-3 text-sm text-muted">預約前 {{ data.settings.changeHours }} 小時都可以自己改期或取消。</p>
+                <p v-if="errors.form" class="error mb-3" role="alert">{{ errors.form }}</p>
+                <button class="btn-main min-h-14 w-full text-lg" type="submit">預約 {{ when }}</button>
+              </div>
+            </div>
+          </section>
+        </form>
+
+        <aside class="panel sticky top-24 hidden lg:block" aria-label="預約摘要">
+          <h2 class="text-lg">你的預約</h2>
+          <dl class="mt-4 grid gap-3">
+            <div><dt class="text-sm text-muted">服務</dt><dd class="font-medium">{{ service?.name ?? '還沒選' }}</dd></div>
+            <div><dt class="text-sm text-muted">時間</dt><dd class="font-medium tabular-nums">{{ when || '還沒選' }}</dd></div>
+            <div class="border-t border-line pt-3"><dt class="text-sm text-muted">費用</dt><dd class="text-2xl font-bold tabular-nums">{{ service ? price(service.price) : 'NT$0' }}</dd></div>
+          </dl>
+        </aside>
       </div>
+    </template>
 
-      <h2 class="mt-8 mb-3 text-xl">什麼時候來</h2>
-      <SlotPicker v-if="service" v-model:date="draft.date" v-model:start="draft.start" :minutes="service.minutes" />
-      <p v-else class="rounded-xl bg-soft p-4 text-muted">先選服務，才知道哪些時段夠長。</p>
-
-      <template v-if="service && draft.start !== null">
-        <h2 class="mt-8 mb-3 text-xl">怎麼聯絡你</h2>
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label class="label" for="c-name">姓名</label>
-            <input id="c-name" v-model="draft.name" class="field" autocomplete="name" :aria-invalid="!!errors.name" aria-describedby="e-name" />
-            <p id="e-name" class="error">{{ errors.name }}</p>
-          </div>
-          <div>
-            <label class="label" for="c-phone">手機</label>
-            <input id="c-phone" v-model="draft.phone" class="field" type="tel" inputmode="tel" autocomplete="tel" placeholder="0912555000" :aria-invalid="!!errors.phone" aria-describedby="e-phone" />
-            <p id="e-phone" class="error">{{ errors.phone }}</p>
-          </div>
-          <div>
-            <label class="label" for="c-ig">Instagram 帳號（選填）</label>
-            <input id="c-ig" v-model="draft.ig" class="field" autocapitalize="none" autocomplete="off" />
-          </div>
-          <div>
-            <label class="label" for="c-note">想跟髮型師說的話（選填）</label>
-            <input id="c-note" v-model="draft.note" class="field" maxlength="200" autocomplete="off" />
-          </div>
-        </div>
-      </template>
-
-      <div v-if="service" class="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-bg">
-        <div class="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
-          <p class="leading-snug">
-            <b>{{ service.name }}</b><br />
-            <span class="text-sm text-muted">{{ draft.start === null ? '還沒選時間' : `${dateLabel(draft.date)} ${hm(draft.start)}` }}</span>
-            <span v-if="errors.form" class="error block" role="alert">{{ errors.form }}</span>
-          </p>
-          <button class="btn-main shrink-0" type="submit" :disabled="draft.start === null">送出預約</button>
-        </div>
+    <Sheet v-if="waitDate" :title="`候補 ${dateLabel(waitDate)}`" @close="waitDate = ''">
+      <div v-if="waited" role="status">
+        <p class="font-medium">排進候補了。</p>
+        <p class="mt-1 text-muted">有空檔時，髮型師會用 {{ draft.phone }} 聯絡你。候補不算預約成功。</p>
+        <div class="actions"><button class="btn-main" type="button" @click="waitDate = ''">選其他日期</button></div>
       </div>
-    </form>
+      <form v-else class="grid gap-4" novalidate @submit.prevent="wait">
+        <p class="text-muted">這天沒有放得下{{ service?.name }}的空檔。留下聯絡方式，有人取消時髮型師會找你。</p>
+        <div>
+          <label class="label" for="w-name">姓名</label>
+          <input id="w-name" v-model="draft.name" class="field" autocomplete="name" :aria-invalid="!!errors.name" />
+          <p class="error mt-1">{{ errors.name }}</p>
+        </div>
+        <div>
+          <label class="label" for="w-phone">手機</label>
+          <input id="w-phone" v-model="draft.phone" class="field" type="tel" inputmode="tel" autocomplete="tel" placeholder="0912555000" :aria-invalid="!!errors.phone" />
+          <p class="error mt-1">{{ errors.phone }}</p>
+        </div>
+        <p v-if="errors.form" class="error" role="alert">{{ errors.form }}</p>
+        <button class="btn-main" type="submit">加入候補</button>
+      </form>
+    </Sheet>
 
     <Sheet v-if="lookup" title="我的預約" @close="lookup = false">
       <form v-if="!found" class="grid gap-4" @submit.prevent="find">
@@ -150,13 +231,12 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
         <button class="btn-main" type="submit">查詢</button>
       </form>
       <div v-else>
-        <p class="text-2xl font-bold tabular-nums">{{ dateLabel(found.date) }} {{ hm(found.start) }}</p>
-        <p class="mt-1">{{ found.serviceName }}，約 {{ found.minutes }} 分鐘</p>
-        <p class="text-muted">{{ STATUS[found.status] }}</p>
-        <p v-if="msg" class="mt-3 font-medium text-link" role="status">{{ msg }}</p>
+        <p class="text-2xl font-bold tabular-nums">{{ dateLabel(found.date) }}{{ hm(found.start) }}</p>
+        <p class="mt-1 text-muted">{{ found.serviceName }}，約 {{ found.minutes }} 分鐘，{{ STATUS[found.status] }}</p>
+        <p v-if="msg" class="mt-3 rounded-xl bg-accent-soft p-3 font-medium" role="status">{{ msg }}</p>
 
         <template v-if="mode === 'view'">
-          <div v-if="customerCanChange(data, found, now)" class="mt-5 flex gap-3">
+          <div v-if="customerCanChange(data, found, now)" class="actions">
             <button class="btn-main" type="button" @click="startMove">改期</button>
             <button class="btn-warn" type="button" @click="mode = 'cancel'">取消預約</button>
           </div>
@@ -164,17 +244,17 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
             預約前 {{ data.settings.changeHours }} 小時內不能自己改，請直接聯絡髮型師。
           </p>
         </template>
-        <div v-else-if="mode === 'cancel'" class="mt-5">
+        <div v-else-if="mode === 'cancel'" class="mt-6">
           <p class="mb-3 font-medium">確定要取消嗎？時段會馬上開放給別人。</p>
-          <div class="flex gap-3">
+          <div class="actions !mt-0">
             <button class="btn-warn" type="button" @click="doCancel">確定取消</button>
             <button class="btn-line" type="button" @click="mode = 'view'">先不要</button>
           </div>
         </div>
-        <div v-else class="mt-5">
+        <div v-else class="mt-6">
           <SlotPicker v-model:date="mv.date" v-model:start="mv.start" :minutes="found.minutes" :ignore-id="found.id" />
-          <div class="mt-5 flex gap-3">
-            <button class="btn-main" type="button" :disabled="mv.start === null" @click="doMove">改到這個時間</button>
+          <div class="actions">
+            <button class="btn-main" type="button" :disabled="mv.start === null" @click="doMove">{{ mv.start === null ? '先選新的時間' : `改到 ${dateLabel(mv.date)}${hm(mv.start)}` }}</button>
             <button class="btn-line" type="button" @click="mode = 'view'">不改了</button>
           </div>
         </div>

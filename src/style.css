@@ -1,56 +1,83 @@
 @import "tailwindcss";
 
-/* 理髮店燈柱的藍、白、紅。檢視器用 data-theme 指定深淺色，沒指定時跟系統。 */
+/*
+ * 白天、黑夜兩套色票，左邊白天、右邊黑夜。
+ * 預設跟著裝置；data-theme 是頁面外框指定的，data-mode 是使用者在右上角選的，後者優先。
+ */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#ffffff, #0e1430);
-  --card: light-dark(#ffffff, #18204a);
-  --soft: light-dark(#eef1fd, #202a5c);
-  --ink: light-dark(#131a3a, #f3f5ff);
-  --muted: light-dark(#565e80, #b0b8de);
-  --line: light-dark(#d5daee, #35407a);
-  --brand: light-dark(#2340c8, #3352e0);
-  --link: light-dark(#2340c8, #a9b8ff);
-  --accent: light-dark(#d3202f, #ff6b75);
+  --bg: light-dark(#fdfcfd, #14141a);
+  --card: light-dark(#ffffff, #1b1b27);
+  --soft: light-dark(#f7f2f7, #252937);
+  --line: light-dark(#ebe0e8, #3a435f);
+  --ink: light-dark(#281523, #f4f4f6);
+  --muted: light-dark(#7a587a, #a3aabd);
+  --mark: light-dark(#5a6996, #909cc0);
+  --danger: light-dark(#b3261e, #ff9088);
+  --accent: light-dark(#e6a4d5, #ecd48c);
+  --on-accent: light-dark(#281523, #14141a);
+  --accent-ink: light-dark(#72275f, #ecd48c);
+  --accent-soft: light-dark(#f4e7f0, #3c3937);
 }
 :root[data-theme="light"] { color-scheme: light }
 :root[data-theme="dark"] { color-scheme: dark }
+:root[data-mode="day"] { color-scheme: light }
+:root[data-mode="night"] { color-scheme: dark }
 
 @theme inline {
   --color-bg: var(--bg);
   --color-card: var(--card);
   --color-soft: var(--soft);
+  --color-line: var(--line);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
-  --color-line: var(--line);
-  --color-brand: var(--brand);
-  --color-link: var(--link);
+  --color-mark: var(--mark);
+  --color-danger: var(--danger);
   --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
   --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
 }
 
 @layer base {
   * { min-width: 0 }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.6 var(--font-sans); overflow-x: clip }
-  h1, h2, h3 { font-weight: 700; line-height: 1.25; text-wrap: balance }
+  h1, h2, h3 { font-weight: 700; line-height: 1.3; text-wrap: balance }
   button { cursor: pointer }
-  button:disabled { cursor: not-allowed; opacity: .45 }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+  button:disabled { cursor: not-allowed }
+  :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px }
+  [tabindex="-1"]:focus { outline: none }
   dialog { color: inherit }
 }
 
 @layer components {
-  .btn-main, .btn-line, .btn-warn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 font-medium }
-  .btn-main { @apply bg-brand text-white }
-  .btn-line { @apply border border-line bg-card text-ink }
-  .btn-warn { @apply border border-accent bg-card text-accent }
-  .field { @apply block min-h-11 w-full rounded-lg border border-line bg-card px-3 text-base text-ink }
-  .label { @apply mb-1 block text-sm font-medium }
-  .error { @apply text-sm font-medium text-accent }
-  .pole { background: repeating-linear-gradient(135deg, #fff 0 12px, #d3202f 12px 24px, #fff 24px 36px, #1a2f96 36px 48px) }
+  .btn-main, .btn-line, .btn-warn, .btn-text { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 font-medium whitespace-nowrap transition active:scale-[.97] disabled:active:scale-100 }
+  .btn-main { @apply bg-accent font-bold text-on-accent hover:brightness-95 disabled:bg-soft disabled:text-muted }
+  .btn-line { @apply border border-line bg-card text-ink hover:border-muted disabled:text-muted }
+  .btn-warn { @apply border border-line bg-card text-danger hover:border-danger }
+  .btn-text { @apply px-3 text-accent-ink hover:bg-accent-soft }
+  /* 一組按鈕：手機直排滿版，主要動作在最上面；寬螢幕橫排 */
+  .actions { @apply mt-6 grid gap-2 sm:flex sm:flex-wrap sm:gap-3 }
+  .icon-btn { @apply inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink transition-colors hover:bg-soft disabled:text-line }
+  .panel { @apply rounded-2xl border border-line bg-card p-5 sm:p-6 }
+  .field { @apply block min-h-12 w-full rounded-xl border border-line bg-card px-3.5 text-base text-ink transition-colors hover:border-muted focus:border-accent-ink }
+  .label { @apply mb-1.5 block text-sm font-medium }
+  .error { @apply text-sm font-medium text-danger }
+  .seg { @apply inline-flex rounded-full bg-soft p-1 }
+  .seg > * { @apply inline-flex min-h-10 items-center justify-center rounded-full px-4 text-[15px] font-medium text-muted transition-colors }
+  .seg > .on { @apply bg-card text-ink shadow-sm }
+
+  .switch { @apply relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full border border-muted bg-soft transition-colors }
+  .switch::before { content: ""; @apply absolute top-1/2 left-1 size-4.5 -translate-y-1/2 rounded-full bg-muted transition-transform }
+  .switch:checked { @apply border-accent-ink bg-accent }
+  .switch:checked::before { @apply translate-x-5 bg-on-accent }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .pole { background-size: 67.88px 67.88px; animation: pole 5s linear infinite }
-  @keyframes pole { to { background-position: 0 -67.88px } }
+  dialog[open] { animation: rise .22s ease-out }
+  @keyframes rise { from { transform: translateY(16px); opacity: 0 } }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { transition: none !important }
 }

@@ -23,6 +23,12 @@ export const dateLabel = (s: string) => {
   return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`
 }
 
+/** ISO 時間轉成「12/20 14:05」 */
+export const stamp = (iso: string) => {
+  const d = new Date(iso)
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 /** 某日某分鐘的實際時間點 */
 export const at = (date: string, min: number) => {
   const d = parseDate(date)

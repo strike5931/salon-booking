@@ -18,7 +18,23 @@ export interface Booking {
   note: string
   status: BookingStatus
   source: 'web' | 'manual'
+  /** 建立時間，ISO 字串 */
+  createdAt: string
 }
+
+/** 當天約滿時，客人留下來等空檔 */
+export interface Waiting {
+  id: string
+  date: string
+  serviceId: string
+  serviceName: string
+  name: string
+  phone: string
+  createdAt: string
+}
+
+/** 髮型師替客人記的東西，用手機號碼對應 */
+export interface Profile { note: string; tags: string[]; blocked: boolean }
 
 /** 髮型師自己保留、不開放預約的時段 */
 export interface Block { id: string; date: string; start: number; end: number; reason: string }
@@ -35,4 +51,4 @@ export interface Settings {
   changeHours: number
 }
 
-export interface SalonData { services: Service[]; bookings: Booking[]; blocks: Block[]; settings: Settings }
+export interface SalonData { services: Service[]; bookings: Booking[]; blocks: Block[]; waiting: Waiting[]; profiles: Record<string, Profile>; settings: Settings }

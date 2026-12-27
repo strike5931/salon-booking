@@ -1,56 +1,102 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { data, now } from '../lib/store'
 import { freeSlots, isClosed } from '../lib/slots'
-import { addDays, dateLabel, hm, parseDate, toDateStr, WEEK } from '../lib/time'
+import { addDays, dateLabel, hm, parseDate, toDateStr, WEEK, weekday } from '../lib/time'
+import Icon from './Icon.vue'
 
-const props = defineProps<{ minutes: number; ignoreId?: string; staff?: boolean }>()
+const props = defineProps<{ minutes: number; ignoreId?: string; staff?: boolean; waitable?: boolean }>()
+const emit = defineEmits<{ wait: [date: string] }>()
 const date = defineModel<string>('date', { required: true })
 const start = defineModel<number | null>('start', { required: true })
 
-const days = computed(() => {
-  const today = toDateStr(now.value)
-  return Array.from({ length: data.settings.horizonDays + 1 }, (_, i) => {
-    const d = addDays(today, i)
-    const free = freeSlots(data, d, props.minutes, { now: now.value, ignoreId: props.ignoreId, staff: props.staff }).length
-    return { d, free, closed: isClosed(data, d), dt: parseDate(d) }
-  })
+const today = computed(() => toDateStr(now.value))
+const last = computed(() => addDays(today.value, data.settings.horizonDays))
+const slotsOn = (d: string) => freeSlots(data, d, props.minutes, { now: now.value, ignoreId: props.ignoreId, staff: props.staff })
+
+/** 開放範圍內每天的空檔 */
+const open = computed(() => {
+  const m = new Map<string, number[]>()
+  for (let d = today.value; d <= last.value; d = addDays(d, 1)) m.set(d, slotsOn(d))
+  return m
 })
-const slots = computed(() =>
-  date.value ? freeSlots(data, date.value, props.minutes, { now: now.value, ignoreId: props.ignoreId, staff: props.staff }) : [])
+const slots = computed(() => open.value.get(date.value) ?? [])
+const soonest = computed(() => [...open.value].filter(([, s]) => s.length).slice(0, 3).map(([d, s]) => ({ d, t: s[0] })))
 const groups = computed(() => [
   { name: '上午', list: slots.value.filter(t => t < 720) },
   { name: '下午', list: slots.value.filter(t => t >= 720 && t < 1080) },
   { name: '晚上', list: slots.value.filter(t => t >= 1080) },
 ].filter(g => g.list.length))
 
-// 還沒選日期時先停在最近有空的一天；選好的時間如果被占走就清掉
-watch(days, list => { if (!list.some(x => x.d === date.value && x.free)) date.value = list.find(x => x.free)?.d ?? '' }, { immediate: true })
+// 沒選日期或那天已經沒空，就停在最近有空的一天；選好的時間被占走就清掉
+watch(open, () => { if (!slots.value.length) date.value = soonest.value[0]?.d ?? '' }, { immediate: true })
 watch(slots, list => { if (start.value !== null && !list.includes(start.value)) start.value = null }, { immediate: true })
+
+const month = ref((date.value || today.value).slice(0, 7))
+watch(date, d => { if (d) month.value = d.slice(0, 7) })
+const shift = (n: number) => {
+  const d = parseDate(`${month.value}-01`)
+  d.setMonth(d.getMonth() + n)
+  month.value = toDateStr(d).slice(0, 7)
+}
+const cells = computed(() => {
+  const first = `${month.value}-01`
+  const [y, m] = month.value.split('-').map(Number)
+  return {
+    title: `${y} 年 ${m} 月`,
+    pad: weekday(first),
+    days: Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => {
+      const d = addDays(first, i)
+      const free = open.value.get(d)?.length ?? 0
+      const why = d < today.value || d > last.value ? '不開放' : isClosed(data, d) ? '公休' : free ? `可約 ${free} 個時段` : '已滿'
+      return { d, n: i + 1, free, full: why === '已滿', label: `${dateLabel(d)}${why}${props.waitable && why === '已滿' ? '，可以候補' : ''}` }
+    }),
+  }
+})
 </script>
 
 <template>
   <div>
-    <div class="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pt-1 pb-3" role="group" aria-label="選日期">
-      <button
-        v-for="x in days" :key="x.d" type="button" :disabled="!x.free" :aria-pressed="x.d === date"
-        class="flex w-16 shrink-0 snap-start flex-col items-center rounded-xl border py-2"
-        :class="x.d === date ? 'border-brand bg-brand text-white' : 'border-line bg-card'"
-        @click="date = x.d"
-      >
-        <span class="text-sm">週{{ WEEK[x.dt.getDay()] }}</span>
-        <span class="text-lg font-bold tabular-nums">{{ x.dt.getMonth() + 1 }}/{{ x.dt.getDate() }}</span>
-        <span class="text-[13px]">{{ x.closed ? '公休' : x.free ? '可約' : '已滿' }}</span>
-      </button>
+    <div v-if="soonest.length" class="mb-5">
+      <h3 class="mb-2 text-sm font-medium text-muted">最近的空檔</h3>
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-for="s in soonest" :key="s.d" type="button"
+          class="min-h-11 rounded-full bg-accent-soft px-4 text-[15px] font-medium text-accent-ink tabular-nums"
+          @click="date = s.d; start = s.t"
+        >{{ dateLabel(s.d) }}{{ hm(s.t) }}</button>
+      </div>
     </div>
-    <p v-if="!date" class="text-muted">目前開放的日期都約滿了。</p>
-    <div v-for="g in groups" :key="g.name" class="mt-3">
-      <h3 class="mb-2 text-sm text-muted">{{ dateLabel(date) }}{{ g.name }}</h3>
-      <div class="grid grid-cols-4 gap-2 sm:grid-cols-6">
+    <p v-else class="mb-5 rounded-xl bg-soft p-4">目前開放的日期都約滿了。</p>
+
+    <div class="flex items-center justify-between">
+      <button class="icon-btn -ml-3" type="button" aria-label="上個月" :disabled="month <= today.slice(0, 7)" @click="shift(-1)"><Icon name="left" /></button>
+      <h3 class="tabular-nums" aria-live="polite">{{ cells.title }}</h3>
+      <button class="icon-btn -mr-3" type="button" aria-label="下個月" :disabled="month >= last.slice(0, 7)" @click="shift(1)"><Icon name="right" /></button>
+    </div>
+    <div class="mt-1 grid grid-cols-7 justify-items-center text-center" role="group" aria-label="選日期">
+      <span v-for="w in WEEK" :key="w" class="py-1 text-[13px] text-muted" aria-hidden="true">{{ w }}</span>
+      <span v-for="n in cells.pad" :key="`p${n}`" />
+      <button
+        v-for="c in cells.days" :key="c.d" type="button" :disabled="!c.free && !(waitable && c.full)" :aria-pressed="c.d === date" :aria-label="c.label"
+        class="my-0.5 flex size-11 items-center justify-center rounded-full tabular-nums transition-colors"
+        :class="[
+          c.d === date ? 'bg-accent font-bold text-on-accent' : c.free ? 'font-medium hover:bg-accent-soft' : waitable && c.full ? 'border border-dashed border-muted text-muted hover:bg-soft' : 'text-muted line-through opacity-60',
+          c.d === today && c.d !== date ? 'ring-1 ring-muted ring-inset' : '',
+        ]"
+        @click="c.free ? (date = c.d) : emit('wait', c.d)"
+      >{{ c.n }}</button>
+    </div>
+
+    <p v-if="waitable && cells.days.some(c => c.full)" class="mt-2 text-sm text-muted">虛線圈起來的日期約滿了，點一下可以候補。</p>
+
+    <div v-for="g in groups" :key="g.name" class="mt-5">
+      <h3 class="mb-2 text-sm font-medium text-muted">{{ dateLabel(date) }}{{ g.name }}</h3>
+      <div class="grid grid-cols-4 gap-2 sm:grid-cols-5">
         <button
           v-for="t in g.list" :key="t" type="button" :aria-pressed="t === start"
-          class="min-h-11 rounded-lg border font-medium tabular-nums"
-          :class="t === start ? 'border-brand bg-brand text-white' : 'border-line bg-card'"
+          class="min-h-11 rounded-xl border font-medium tabular-nums transition-colors"
+          :class="t === start ? 'border-accent-ink bg-accent text-on-accent' : 'border-line hover:border-accent-ink'"
           @click="start = t"
         >{{ hm(t) }}</button>
       </div>

@@ -7,7 +7,7 @@ export const draft = reactive({
   serviceId: '', date: '', start: null as number | null,
   name: '', phone: '', ig: '', note: '',
 })
-export const ui = reactive({ adminDate: '', adminTab: 'day' as 'day' | 'settings', doneId: '' })
+export const ui = reactive({ adminDate: '', adminTab: 'day' as 'day' | 'customers' | 'settings', dayView: 'time' as 'time' | 'list', doneId: '' })
 
 export const clearDraft = () => Object.assign(draft, { serviceId: '', date: '', start: null, note: '' })
 
