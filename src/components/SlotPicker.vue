@@ -78,7 +78,7 @@ const cells = computed(() => {
       <span v-for="w in WEEK" :key="w" class="py-1 text-[13px] text-muted" aria-hidden="true">{{ w }}</span>
       <button
         v-for="c in cells.days" :key="c.d" type="button" :disabled="!c.free && !(waitable && c.full)" :aria-pressed="c.d === date" :aria-label="c.label"
-        class="my-0.5 flex size-11 flex-col items-center justify-center rounded-full leading-none tabular-nums transition-colors"
+        class="my-0.5 flex aspect-square w-full max-w-11 flex-col items-center justify-center rounded-full leading-none tabular-nums transition-colors"
         :class="[
           c.d === date ? 'bg-accent font-bold text-on-accent' : c.free ? 'font-medium hover:bg-accent-soft' : waitable && c.full ? 'border border-dashed border-muted text-muted hover:bg-soft' : 'text-muted opacity-50',
           c.d === today && c.d !== date ? 'ring-1 ring-muted ring-inset' : '',

@@ -194,7 +194,7 @@ const STATUS = { booked: '已預約', done: '已完成', noshow: '未到', cance
           <dl class="mt-4 grid gap-3">
             <div><dt class="text-sm text-muted">服務</dt><dd class="font-medium">{{ service?.name ?? '還沒選' }}</dd></div>
             <div><dt class="text-sm text-muted">時間</dt><dd class="font-medium tabular-nums">{{ when || '還沒選' }}</dd></div>
-            <div class="border-t border-line pt-3"><dt class="text-sm text-muted">費用</dt><dd class="text-2xl font-bold tabular-nums">{{ service ? price(service.price) : 'NT$0' }}</dd></div>
+            <div v-if="service" class="border-t border-line pt-3"><dt class="text-sm text-muted">費用</dt><dd class="text-2xl font-bold tabular-nums">{{ price(service.price) }}</dd></div>
           </dl>
         </aside>
       </div>
