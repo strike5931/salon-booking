@@ -51,13 +51,13 @@ const bg = computed(() => {
 <template>
   <section class="overflow-hidden rounded-3xl bg-[#222] bg-cover bg-center px-4 pt-7 pb-6 text-white sm:px-8 sm:pt-9" :style="bg" aria-label="月曆">
     <div class="flex items-center justify-between">
-      <button class="icon-btn hover:!bg-white/20" type="button" aria-label="上個月" :disabled="month <= min" @click="month--"><Icon name="left" /></button>
+      <button class="icon-btn !text-white hover:!bg-white/20" type="button" aria-label="上個月" :disabled="month <= min" @click="month--"><Icon name="left" /></button>
       <h2 class="text-center font-medium" aria-live="polite">
         <span class="block text-2xl tracking-[.18em] sm:text-3xl" aria-hidden="true">{{ EN[month % 12] }}</span>
         <span class="mt-1 block text-base tracking-[.18em]" aria-hidden="true">{{ Math.floor(month / 12) }}</span>
         <span class="sr-only">{{ Math.floor(month / 12) }} 年 {{ month % 12 + 1 }} 月</span>
       </h2>
-      <button class="icon-btn hover:!bg-white/20" type="button" aria-label="下個月" :disabled="month >= max" @click="month++"><Icon name="right" /></button>
+      <button class="icon-btn !text-white hover:!bg-white/20" type="button" aria-label="下個月" :disabled="month >= max" @click="month++"><Icon name="right" /></button>
     </div>
     <div class="mx-auto mt-5 grid max-w-md grid-cols-7 justify-items-center gap-y-1 text-center" role="group" aria-label="從月曆選日期">
       <span v-for="w in WEEK" :key="w" class="pb-1 text-sm" aria-hidden="true">{{ w }}</span>
@@ -73,7 +73,8 @@ const bg = computed(() => {
         <template v-else>{{ c.n }}</template>
       </button>
     </div>
-    <p class="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-sm">
+    <p class="mt-4 text-center">點日期開始預約</p>
+    <p class="mt-2 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-sm">
       <span v-for="t in trips" :key="t.id" class="tabular-nums">{{ markIcon(t.mark) }} {{ short(t.from) }}<template v-if="t.to !== t.from"> 到 {{ short(t.to) }}</template> {{ markName(t.mark) }}</span>
       <span class="flex items-center gap-1.5"><i class="size-3 rounded-full bg-black/70" />休息</span>
     </p>
